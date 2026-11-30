@@ -148,6 +148,10 @@ for i in tqdm(range(nSbjs)):
     beh_file = files[0]
     Data = pd.read_csv(filepath_or_buffer = beh_file)
     Data["Visibility"] = (Data["rating"] > 5).astype(int)
+    # Identify training trials among target-present trials
+    keep = Data.loc[Data["target"].notna(), "blockNo"].to_numpy() > 1
+    # Exclude training trials from behavioural data
+    Data = Data.loc[Data["blockNo"] > 1].reset_index(drop=True)
 
     
     # Aggregate trialwise 0/1 to proportion visible per SOA
@@ -185,9 +189,14 @@ for i in tqdm(range(nSbjs)):
     # A4) Extract Events
 
     events, event_id = mne.events_from_annotations(raw)
-    soa_of_interest = round(a[3]) # parameter a[3] = inflection point = threshold according to Del Cul et al. 
+    soa_of_interest = np.clip(round(a[3]), 1, 6) # parameter a[3] = inflection point = threshold according to Del Cul et al. 
 
     target_rows = np.where( events[:, 2] == 10)[0]  # somehow excludes target absent triasl
+    target_rows = target_rows[keep]
+
+    # Retain only trials with a target-onset trigger
+    Data = Data.loc[Data["target"].notna()].reset_index(drop=True)
+
     vis = Data["Visibility"].to_numpy().astype(int)   # 0/1
     soa = Data["soa"].to_numpy()
     target = Data["target"].notna()
@@ -214,7 +223,7 @@ for i in tqdm(range(nSbjs)):
     nc = pyprep.find_noisy_channels.NoisyChannels(
         raw.copy().filter(l_freq = 1,h_freq = maxFreq, 
                           method = filter_method_new).pick_types(eeg=True),
-                                              ransac = False, do_detrend=True)
+                                              ransac = False, do_detrend=True, reject_by_annotation="omit")
     nc.find_bad_by_nan_flat(flat_threshold=1e-15)
     nc.find_bad_by_deviation(deviation_threshold=5.0)
     nc.find_bad_by_correlation(correlation_threshold=0.4, frac_bad=0.05) # the default setting seemed to sensitive
@@ -227,6 +236,13 @@ for i in tqdm(range(nSbjs)):
     print(nc.get_bads(verbose = True))
     if len(badElectrodes) > 0: 
         raw.info['bads'] = badElectrodes
+        
+     # A6) Re-referencing to average activity after exclusion of bad channels
+        
+    raw.add_reference_channels(ref_channels=skalpReferenceElectrode)
+    raw.set_eeg_reference(ref_channels = 'average')
+    raw.set_montage(montage)    
+        
     
     Good_N2_electrodes_left = list(set(N2_electrodes_left_new) - set(badElectrodes))
     Good_N2_electrodes_right = list(set(N2_electrodes_right_new) - set(badElectrodes))
@@ -237,29 +253,30 @@ for i in tqdm(range(nSbjs)):
          len(Good_N2_electrodes_right) > len(N2_electrodes_right_new)/2 and 
          len(Good_P3_electrodes) > len(P3_electrodes_new)/2)):
        
-        
-        # A6) Re-referencing to average activity after exclusion of bad channels
-        
-        raw.add_reference_channels(ref_channels=skalpReferenceElectrode)
-        raw.set_eeg_reference(ref_channels = 'average')
-        raw.set_montage(montage)
-        
+
         # A7) ICA: reject Eye-movement correlated components automatically. 
         
         try: 
             picks_eeg = mne.pick_types(raw.info, meg=False, eeg=True, eog=False, stim=False, 
                                     exclude='bads')
+            
+            raw_ica = raw.copy().filter(l_freq = 1, h_freq = maxFreq, method = filter_method_new)
+            annotations, bads = mne.preprocessing.annotate_amplitude(raw_ica, peak=500e-6,
+                                                                     min_duration=1 / raw_ica.info["sfreq"],
+                                                                     bad_percent=100,picks=picks_eeg)
+            raw_ica.set_annotations(raw_ica.annotations + annotations)
             ica = ICA(n_components=.9999, method='picard',  
                       fit_params=dict(ortho=False, extended=True),
                       random_state=0,
                       max_iter="auto")
-            ica.fit(raw.copy().filter(l_freq = 1, h_freq = maxFreq, method = filter_method_new),
+            ica.fit(raw_ica,
                     picks=picks_eeg, reject_by_annotation=True)
             eog_indices, eog_scores = ica.find_bads_eog(raw)
             ica.exclude = eog_indices
             ica.apply(raw)  
-        except Exception as e: 
-            print('ICA failed:', e)  
+        except Exception as e:
+            print(f"ICA failed for subject {subj}: {e}")
+            continue
         
         
         # A8) Band-pass filtering (0.1 to 40 Hz) 
@@ -288,7 +305,7 @@ for i in tqdm(range(nSbjs)):
         epochs_new_pipeline.loc[i, "epochs_dropped"] = n_dropped
         epochs_new_pipeline.loc[i, "pct_epochs_dropped"] = pct_dropped
         
-        # A10) Averaging (only if > 5 trials for seen and unseen trials each)
+        # A10) Averaging 
         
         if (len(epochs[['left/unseen','right/unseen']]) >= minTrialAfterEpoching and 
             len(epochs[['left/seen','right/seen']]) >= minTrialAfterEpoching):
@@ -335,10 +352,11 @@ for i in tqdm(range(nSbjs)):
             n_seen_right = len(epochs["right/seen"])
          
             # For LEFT targets: ipsi=left ROI, contra=right ROI
+ 
             roi = evoked_seen_left.copy().pick(N2_left_picks).crop(tmin=N2_time_window[0], tmax=N2_time_window[1])
             N2_ipsi_left_seen = roi.data.mean(axis=0).mean() * 1e6  # µV
 
-            roi = evoked_seen_right.copy().pick(N2_right_picks).crop(tmin=N2_time_window[0], tmax=N2_time_window[1])
+            roi = evoked_seen_left.copy().pick(N2_right_picks).crop(tmin=N2_time_window[0], tmax=N2_time_window[1])
             N2_contra_left_seen = roi.data.mean(axis=0).mean() * 1e6  # µV
 
             # For RIGHT targets: ipsi=right ROI, contra=left ROI
@@ -373,7 +391,7 @@ for i in tqdm(range(nSbjs)):
             roi = evoked_unseen_left.copy().pick(N2_left_picks).crop(tmin=N2_time_window[0], tmax=N2_time_window[1])
             N2_ipsi_left_unseen = roi.data.mean(axis=0).mean() * 1e6  # µV
 
-            roi = evoked_unseen_right.copy().pick(N2_right_picks).crop(tmin=N2_time_window[0], tmax=N2_time_window[1])
+            roi = evoked_unseen_left.copy().pick(N2_right_picks).crop(tmin=N2_time_window[0], tmax=N2_time_window[1])
             N2_contra_left_unseen = roi.data.mean(axis=0).mean() * 1e6  # µV
 
             # For RIGHT targets: ipsi=right ROI, contra=left ROI

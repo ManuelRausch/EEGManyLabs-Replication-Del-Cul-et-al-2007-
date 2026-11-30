@@ -164,6 +164,12 @@ for i in tqdm(range(nSbjs)):
     files = list(Path(beh_dir).glob("*.csv")) + list(Path(beh_dir).glob("*.tsv"))  # read in BIDS-ish behavioral files
     beh_file = files[0]
     Data = pd.read_csv(filepath_or_buffer = beh_file)
+
+    # Exclude training trials and corresponding EEG events
+    keep = Data["blockNo"].to_numpy() > 1
+    mask_rows = mask_rows[keep]
+    Data = Data.loc[keep].reset_index(drop=True)
+
     Data["Visibility"] = (Data["rating"] > 5).astype(int)
     vis = Data["Visibility"].to_numpy().astype(int)   # 0/1
     soa = Data["soa"].to_numpy()
@@ -191,7 +197,8 @@ for i in tqdm(range(nSbjs)):
     
     nc = pyprep.find_noisy_channels.NoisyChannels(
         raw.copy().filter(l_freq = 1, h_freq = maxFreq).pick_types(eeg=True),
-                                                  ransac = False, do_detrend=True)
+                                                  ransac = False, do_detrend=True, 
+                                                  reject_by_annotation="omit")
     nc.find_bad_by_nan_flat(flat_threshold=1e-15)
     nc.find_bad_by_deviation(deviation_threshold=5.0)
     nc.find_bad_by_correlation(correlation_threshold=0.4, frac_bad=0.05)
@@ -291,6 +298,10 @@ for i in tqdm(range(nSbjs)):
             evoked_right_unseen = average_nan_epochs(epochs, data_clean, events_clean, "right/unseen")
             evoked_left_seen = average_nan_epochs(epochs, data_clean, events_clean, "left/seen")
             evoked_right_seen = average_nan_epochs(epochs, data_clean, events_clean, "right/seen")
+            
+            
+            for evoked in [evoked_mask_only,evoked_left_unseen, evoked_right_unseen,evoked_left_seen,evoked_right_seen]:
+                evoked.interpolate_bads(reset_bads=True)
         
         
         #B8  Subtract mask-only ERP
@@ -348,14 +359,16 @@ for i in tqdm(range(nSbjs)):
             
         #B12 Peak amplitudes over regions of interests
         
+            weights_seen = [n_seen_left / n_seen, n_seen_right / n_seen]
+            weights_unseen = [n_unseen_left / n_unseen,n_unseen_right / n_unseen]
+        
             # P3
         
             P3_picks  = [ch for ch in P3_electrodes_old if ch in raw.ch_names]
             ev_p3_seen = mne.combine_evoked([evoked_left_seen_sub, evoked_right_seen_sub],
-                                  weights="nave").pick(P3_picks)
+                                            weights=weights_seen).pick(P3_picks)
             ev_p3_unseen = mne.combine_evoked([evoked_left_unseen_sub, evoked_right_unseen_sub],
-                                  weights="nave").pick(P3_picks)
-        
+                                              weights=weights_unseen).pick(P3_picks)
         
             # average across channels -> shape (1, n_times)
             p3_data_seen = ev_p3_seen.data.mean(axis=0, keepdims=True)
@@ -444,22 +457,22 @@ for i in tqdm(range(nSbjs)):
             result_old_pipeline.loc[(result_old_pipeline["SubjID"] == subj) & 
                                 (result_old_pipeline["Condition"] == "Seen") &
                                 (result_old_pipeline["Component"] == "P3"), 
-                                ["peakAmp", "nTrials"]] = [P3PeakAmplitudeSeen, n_seen]
+                                ["peakAmp", "nTrials"]] = [P3PeakAmplitudeSeen * 1e6, n_seen]
         
             result_old_pipeline.loc[(result_old_pipeline["SubjID"] == subj) & 
                                 (result_old_pipeline["Condition"] == "Unseen") &
                                 (result_old_pipeline["Component"] == "P3"), 
-                                ["peakAmp", "nTrials"]] = [P3PeakAmplitudeUnseen, n_unseen]
+                                ["peakAmp", "nTrials"]] = [P3PeakAmplitudeUnseen * 1e6, n_unseen]
         
             result_old_pipeline.loc[(result_old_pipeline["SubjID"] == subj) & 
                                 (result_old_pipeline["Condition"] == "Seen") &
                                 (result_old_pipeline["Component"] == "N2ipsi"), 
-                                ["peakAmp", "nTrials"]] = [N2PeakAmplitudeSeen, n_seen]
+                                ["peakAmp", "nTrials"]] = [N2PeakAmplitudeSeen * 1e6, n_seen]
         
             result_old_pipeline.loc[(result_old_pipeline["SubjID"] == subj) & 
                                 (result_old_pipeline["Condition"] == "Unseen") &
                                 (result_old_pipeline["Component"] == "N2ipsi"), 
-                                ["peakAmp", "nTrials"]] = [N2PeakAmplitudeUnseen, n_unseen]
+                                ["peakAmp", "nTrials"]] = [N2PeakAmplitudeUnseen * 1e6, n_unseen]
             
             
             
