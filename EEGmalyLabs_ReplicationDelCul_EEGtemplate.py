@@ -156,7 +156,7 @@ time_soa = [1,2,3,3,4,4,5,6] #SOA duration in flips, 1,2,3,4,5*16ms = 16,33,50,6
     # Note2: 50ms and 66ms appear twice as often
     # 1 SOA is not identical to target absent. 
 time_soa_training = [6, 5, 4, 3, 2, 1] #  not reported; using the same as used in the main experiment. 
-time_mask = 150 #  #mask duration in flips, 15 flips of 1/60 = 250ms
+time_mask = 15 #  #mask duration in flips, 15 flips of 1/60 = 250ms
 post_target_delay = 48 # mask-response delay in flips, 48 flips = 800ms
 post_response_delay = 0
 scale_sensitivity = .1 #delay between moving the rating scale cursor and checking the keys again (i.e. allowing a smooth rating scale)
@@ -219,19 +219,18 @@ def deg2pix(size_in_deg, h = ScreenHeightInCm, d = ViewingDistanceInCm, r = scr_
 
 # Elements degrees of visual angle
 radius_dot_degrees = .075 # .075 # on-the-fly choice to choice to determine dot size, not reported in the paper
-upper_mask_distance_degrees = .7 # .9 # paper: "surrounding but not touching". on-the-fly-decision
-lower_mask_distance_degrees = .7 # .9  # paper: "surrounding but not touching". on-the-fly-decision
-left_mask_distance_degrees = .6 # .7 #random choice to determine vertical target-mask difference, not mentioned in the paper ("not overlapping")
-right_mask_distance_degrees = .6 # .7 #rand
+upper_mask_distance_degrees = .9 # .9 # paper: "surrounding but not touching". on-the-fly-decision
+lower_mask_distance_degrees = .9 # .9  # paper: "surrounding but not touching". on-the-fly-decision
+left_mask_distance_degrees = .7 # .7 #random choice to determine vertical target-mask difference, not mentioned in the paper ("not overlapping")
+right_mask_distance_degrees = .7 # .7 #rand
 
-stim_height = 1.04 # The size is not reported in the paper. 
+stim_height = 1.16 # The size is not reported in the paper. 
                    # estimated from the experimental programm shared by Lucie Charles 
                    # Assuming a viewing distance of 57 cm, the stimulus is 1.28°. 
                    # Assuming a viewing distance of 70 cm implies a stimulus size of 1.04 deg
                    # Assuming a viewing distance of 100 cm implies a stimulus size of 0.73 deg
-                   # Based on the pilot, I think that 1.04 is the most likeliy choice
-                   # Random estimate by Kobe Desender: .9 random choice to determine size of stimuli.  
-                    
+                   # I picked 1.16 by averaging the size estimated from assuming a distiance of 57 cm and 70 xm. 1.16 is also consistent with Fig. 2a in the original paper. 
+
 fix_height = 0.6                  
 pos_dot_degrees = 1.4 #dots are 1.4° above/below or left/right from center
 pos_dot_movement = pos_dot_degrees / (time_warning-1)   # Time_warning-1 is the number of steps we need from pos_dot_degrees to 0. 
@@ -314,7 +313,7 @@ loc = np.array([0,1,2,3]*int((nTrials-80)/4))
 target = np.concatenate((target,np.repeat('',80))) #mask only = no target
 cresp = np.concatenate((cresp,np.repeat('',80))) #mask only = no cresp
 soa = np.concatenate((soa,np.repeat(1, 80))) #mask only=1 refresh rate=16ms
-loc = np.concatenate((loc,np.repeat([0,1,2,3],80))) #mask only appears everywhere
+loc = np.concatenate((loc,np.repeat([0,1,2,3],20))) #mask appears everywhere
 
 #generate counter, and shuffle trials
 idx = np.arange(nTrials) # creates a range of indices
@@ -336,30 +335,43 @@ loc = np.concatenate((np.random.choice([0, 1, 2, 3], size=nTraining), loc))
 # Consent form 
 
 Consent_txt = f"""
-**Purpose of the study:**
-The experiment investigates visibility in masked digit discrimination task. 
-Specifically, the purpose is to measure stimulus difficulty in preparation for
-a future EEG experiment. 
+**Purpose of the study**
 
-** Participation requirements**
-At least 18 years of age, No psychological, psychiatric or neuropsychological diseases, 
-espacially no epilepsy. 
+This study investigates the neural processes underlying conscious visual perception. Specifically, we examine how the visibility of briefly presented visual stimuli relates to brain activity.
 
-** What data will be collected? **
-Digit disrimination judgments under varying levels of difficulty, 
-visibility judgments, reaction times
-Demographic information (age, gender, handedness) is optional. 
+**Participation requirements**
 
-** What happens to the data? **
-The data will be analyzed in anonymous form. The anonymous data may be published in 
-a scienfitic journal or an open data repository. 
+Participants must be at least 18 years of age, have normal or corrected-to-normal vision, and meet the eligibility criteria specified in the participant information sheet.
 
-** Voluntarines **
-Your participation in this study is voluntary. You have the right to withdraw from the study
-any time without negative consequences. 
+**Experimental procedure**
 
-If you agree to particpate in this experiment under these conditions, 
-plese press SPACE
+During the experiment, you will be presented with briefly displayed numbers and asked to make judgements about their identity and subjective visibility.
+
+Throughout the experiment, your brain activity will be recorded using electroencephalography (EEG). EEG is a non-invasive method of recording electrical brain activity using electrodes placed on the scalp.
+
+**Potential risks and discomfort**
+
+The experiment may cause temporary visual or mental fatigue. Wearing the EEG cap may also cause mild discomfort. You will be given opportunities to take breaks during the experiment.
+
+**What data will be collected?**
+
+- Digit discrimination judgements
+- Subjective visibility ratings
+- Reaction times
+- EEG recordings
+- Demographic information, including age, gender and handedness
+
+**What happens to the data?**
+
+Your research data will be stored and analysed under a participant code. Research data may be shared with other laboratories participating in this study and made publicly available in a scientific journal or an open data repository, without information that directly identifies you. Further details are provided in the participant information sheet.
+
+**Voluntary participation**
+
+Your participation is voluntary. You may discontinue the experiment at any time without giving a reason and without negative consequences.
+
+**Consent**
+
+By pressing SPACE, you confirm that you have read and understood the participant information, have had the opportunity to ask questions, and voluntarily agree to participate in this study.
 
 """
 Cons = vis.TextStim(win,text =Consent_txt , pos = (0,0), height = Welcome_txt_height, font = myFont, color = rgb_at_100_cd_m2)
@@ -433,7 +445,7 @@ for trial in range(nTraining + nTrials):
     
     ## 4) ISI
     start_soa = clock.getTime()
-    for i in range(soa[trial]):
+    for i in range(soa[trial] - time_target):  # Kobe's experiment was off 1 frame!
         fix.draw()
         win.flip()
 
